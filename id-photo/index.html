@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>証明写真メーカー｜スマホで作れる証明写真</title>
+<meta name="description" content="写真を選ぶだけ。人物を切り抜いて背景を付け替え、履歴書・パスポート・マイナンバー・免許のサイズで保存・印刷できます。写真は端末の中だけで処理します。">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+<style>
+  :root{
+    --bg:#f4f7fb; --card:#ffffff; --ink:#22304a; --muted:#71809a;
+    --accent:#2563eb; --accent-dark:#1d4ed8; --line:#dde5f0;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{margin:0; font-family:"Hiragino Sans",sans-serif; background:var(--bg); color:var(--ink); line-height:1.7}
+  .wrap{max-width:560px; margin:0 auto; padding:20px 16px 48px}
+  header{text-align:center; padding:14px 0 4px}
+  header h1{font-size:27px; margin:0}
+  header p{color:var(--muted); margin:6px 0 0; font-size:14px}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin-top:18px;
+    box-shadow:0 2px 10px rgba(35,60,110,.06)}
+  .card h2{font-size:16px; margin:0 0 12px}
+  .card p.small{font-size:13px; color:var(--muted); margin:8px 0 0}
+  .btn{display:block; width:100%; border:0; border-radius:999px; padding:15px; font-size:16px; font-weight:700;
+    cursor:pointer; margin-top:14px; background:var(--accent); color:#fff; font-family:inherit; text-align:center; text-decoration:none}
+  .btn:active{background:var(--accent-dark)}
+  .btn[disabled]{opacity:.45; cursor:default}
+  .btn.sub{background:#fff; color:var(--ink); border:1px solid var(--line); font-weight:600}
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chip{border:1px solid var(--line); background:#fff; border-radius:999px; padding:9px 13px; font-size:14px; cursor:pointer; font-family:inherit}
+  .chip.on{background:var(--accent); color:#fff; border-color:var(--accent); font-weight:700}
+  .swatches{display:flex; gap:10px}
+  .sw{width:44px; height:44px; border-radius:50%; border:2px solid var(--line); cursor:pointer; padding:0}
+  .sw.on{border-color:var(--accent); box-shadow:0 0 0 3px rgba(37,99,235,.25)}
+  .stage{position:relative; margin:0 auto; background:#e8edf5; border-radius:12px; overflow:hidden; touch-action:none}
+  .stage canvas{display:block; width:100%; height:100%}
+  .guide{position:absolute; inset:0; pointer-events:none}
+  .guide .oval{position:absolute; left:50%; top:44%; width:56%; aspect-ratio:3/3.8; transform:translate(-50%,-50%);
+    border:2px dashed rgba(37,99,235,.55); border-radius:50%}
+  .guide .shoulder{position:absolute; left:8%; right:8%; bottom:14%; border-top:2px dashed rgba(37,99,235,.4)}
+  label.slider{display:block; font-size:13px; color:var(--muted); margin-top:14px}
+  input[type=range]{width:100%}
+  .status{font-size:14px; text-align:center; margin-top:12px; min-height:1.6em; color:var(--muted)}
+  .status.err{color:#b3261e}
+  .row{display:flex; gap:10px}
+  .row .btn{flex:1}
+  footer{text-align:center; color:var(--muted); font-size:12px; margin-top:26px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>証明写真メーカー</h1>
+    <p>写真を選ぶだけ。切り抜き・背景・サイズ調整まで、スマホの中で完結。</p>
+  </header>
+
+  <div class="card">
+    <h2>1. 用途を選ぶ</h2>
+    <div class="chips" id="sizeChips"></div>
+    <p class="small" id="sizeNote"></p>
+  </div>
+
+  <div class="card">
+    <h2>2. 写真を選ぶ</h2>
+    <button class="btn" id="pick" style="margin-top:0">写真を選ぶ</button>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div class="status" id="status"></div>
+
+    <div id="editor" style="display:none">
+      <h2 style="margin-top:18px">3. 背景の色</h2>
+      <div class="swatches" id="swatches"></div>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:12px; font-size:14px">
+        <input type="checkbox" id="cutout" checked> 人物を切り抜く（背景を付け替える）
+      </label>
+
+      <h2 style="margin-top:18px">4. 位置と明るさを調整</h2>
+      <div class="stage" id="stage">
+        <canvas id="canvas"></canvas>
+        <div class="guide"><div class="oval"></div><div class="shoulder"></div></div>
+      </div>
+      <p class="small">写真はドラッグで移動、ピンチ／スライダーで拡大縮小。顔が楕円に収まるように合わせてください。</p>
+      <label class="slider">拡大・縮小 <input type="range" id="zoom" min="50" max="300" value="100"></label>
+      <label class="slider">明るさ <input type="range" id="bright" min="60" max="140" value="100"></label>
+
+      <h2 style="margin-top:18px">5. 保存する</h2>
+      <div class="row">
+        <a class="btn" id="dlSingle" download="id-photo.jpg" style="margin-top:0">1枚を保存</a>
+        <a class="btn sub" id="dlSheet" download="id-photo-sheet.jpg" style="margin-top:0">印刷用シート</a>
+      </div>
+      <p class="small">印刷用シートは L判（89×127mm）に同じ写真を並べた画像です。コンビニ印刷などでそのまま使えます。</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>プライバシーについて</h2>
+    <p class="small">写真はあなたの端末の中だけで処理します。サーバーへ送信したり保存したりすることはありません。</p>
+  </div>
+
+  <footer>証明写真メーカー（試作版）</footer>
+</div>
+
+<script>
+  // ===== サイズ定義 (mm) =====
+  const SIZES = [
+    { id:"resume",  name:"履歴書・一般", w:30, h:40, note:"履歴書・各種申込書の標準サイズ（30×40mm）" },
+    { id:"passport",name:"パスポート",   w:35, h:45, note:"パスポート・マイナンバーカード（35×45mm）。顔の大きさ等の細かい規定は公式案内で最終確認してください。" },
+    { id:"license", name:"運転免許",     w:24, h:30, note:"運転免許証（24×30mm）" },
+    { id:"my",      name:"マイナンバー", w:35, h:45, note:"マイナンバーカード（35×45mm）。背景は無地が規定です。" },
+  ];
+  const BGS = [
+    { name:"白",     value:"#ffffff" },
+    { name:"水色",   value:"#cfe4f7" },
+    { name:"グレー", value:"#d9d9d9" },
+    { name:"青",     value:"#7fb2e0" },
+  ];
+  const DPI = 300, MM = DPI / 25.4;
+
+  let size = SIZES[0], bg = BGS[0], useCutout = true;
+  let img = null;            // 元画像 (Image)
+  let cutCanvas = null;      // 切り抜き済み画像 (canvas) or null
+  let view = { scale:1, ox:0, oy:0, bright:100 };
+  let seg = null, segBusy = false;
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("canvas"), ctx = canvas.getContext("2d");
+  const stage = $("stage");
+
+  // ===== UI構築 =====
+  const chips = $("sizeChips");
+  SIZES.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "chip" + (i === 0 ? " on" : "");
+    b.textContent = `${s.name} ${s.w}×${s.h}`;
+    b.onclick = () => {
+      size = s;
+      chips.querySelectorAll(".chip").forEach(c => c.classList.remove("on"));
+      b.classList.add("on");
+      $("sizeNote").textContent = s.note;
+      layoutCanvas(); resetView(); draw();
+    };
+    chips.appendChild(b);
+  });
+  $("sizeNote").textContent = SIZES[0].note;
+
+  const swBox = $("swatches");
+  BGS.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.className = "sw" + (i === 0 ? " on" : "");
+    b.style.background = c.value; b.title = c.name;
+    b.onclick = () => {
+      bg = c;
+      swBox.querySelectorAll(".sw").forEach(x => x.classList.remove("on"));
+      b.classList.add("on"); draw();
+    };
+    swBox.appendChild(b);
+  });
+
+  function layoutCanvas(){
+    canvas.width = Math.round(size.w * MM);
+    canvas.height = Math.round(size.h * MM);
+    const maxW = Math.min(stage.parentElement.clientWidth - 36, 340);
+    stage.style.width = maxW + "px";
+    stage.style.height = Math.round(maxW * size.h / size.w) + "px";
+  }
+  layoutCanvas();
+
+  // ===== 画像読み込み =====
+  $("pick").onclick = () => $("file").click();
+  $("file").addEventListener("change", async () => {
+    const f = $("file").files[0];
+    if (!f) return;
+    setStatus("写真を読み込んでいます…");
+    const url = URL.createObjectURL(f);
+    img = new Image();
+    img.onload = async () => {
+      $("editor").style.display = "block";
+      cutCanvas = null; resetView(); draw();
+      setStatus("切り抜きの準備をしています…");
+      await runCutout();
+      setStatus(useCutout && cutCanvas ? "できました。位置を調整してください。" : "読み込みました。位置を調整してください。");
+    };
+    img.onerror = () => setStatus("写真を読み込めませんでした。別の写真でお試しください。", true);
+    img.src = url;
+  });
+
+  function setStatus(t, err){
+    const s = $("status"); s.textContent = t; s.className = "status" + (err ? " err" : "");
+  }
+
+  // ===== 切り抜き (MediaPipe Selfie Segmentation・端末内処理) =====
+  async function runCutout(){
+    if (!img) return;
+    try {
+      if (!seg) {
+        seg = new SelfieSegmentation({ locateFile: (f) =>
+          `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${f}` });
+        seg.setOptions({ modelSelection: 1 });
+        seg.onResults(onSegResult);
+      }
+      segBusy = true;
+      await seg.send({ image: img });
+    } catch (e) {
+      cutCanvas = null;
+      setStatus("切り抜きエンジンを読み込めませんでした。元の背景のまま調整できます。", true);
+    }
+  }
+  function onSegResult(results){
+    segBusy = false;
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext("2d");
+    x.drawImage(results.segmentationMask, 0, 0, c.width, c.height);
+    x.globalCompositeOperation = "source-in";
+    x.drawImage(img, 0, 0);
+    cutCanvas = c;
+    draw();
+  }
+  $("cutout").addEventListener("change", async (e) => {
+    useCutout = e.target.checked;
+    if (useCutout && !cutCanvas) { setStatus("切り抜きの準備をしています…"); await runCutout(); }
+    draw();
+  });
+
+  // ===== 描画 =====
+  function resetView(){
+    if (!img) return;
+    const src = currentSrc();
+    const s = Math.max(canvas.width / src.width, canvas.height / src.height);
+    view.scale = s; view.ox = (canvas.width - src.width * s) / 2; view.oy = (canvas.height - src.height * s) / 2;
+    $("zoom").value = 100;
+  }
+  function currentSrc(){ return (useCutout && cutCanvas) ? cutCanvas : img; }
+  function srcSize(){
+    const s = currentSrc();
+    return { w: s.naturalWidth || s.width, h: s.naturalHeight || s.height };
+  }
+  function draw(){
+    if (!img) return;
+    ctx.save();
+    ctx.fillStyle = (useCutout && cutCanvas) ? bg.value : "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.filter = `brightness(${view.bright}%)`;
+    const { w, h } = srcSize();
+    ctx.drawImage(currentSrc(), view.ox, view.oy, w * view.scale, h * view.scale);
+    ctx.restore();
+    updateDownloads();
+  }
+  $("bright").addEventListener("input", (e) => { view.bright = +e.target.value; draw(); });
+  $("zoom").addEventListener("input", (e) => {
+    if (!img) return;
+    const { w, h } = srcSize();
+    const base = Math.max(canvas.width / w, canvas.height / h);
+    const ns = base * (+e.target.value) / 100;
+    const cx = canvas.width / 2, cy = canvas.height / 2;
+    view.ox = cx - (cx - view.ox) * (ns / view.scale);
+    view.oy = cy - (cy - view.oy) * (ns / view.scale);
+    view.scale = ns; draw();
+  });
+
+  // ドラッグ移動
+  let drag = null;
+  stage.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy }; stage.setPointerCapture(e.pointerId); });
+  stage.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const r = canvas.getBoundingClientRect();
+    view.ox = drag.ox + (e.clientX - drag.x) * (canvas.width / r.width);
+    view.oy = drag.oy + (e.clientY - drag.y) * (canvas.height / r.height);
+    draw();
+  });
+  stage.addEventListener("pointerup", () => drag = null);
+  stage.addEventListener("pointercancel", () => drag = null);
+
+  // ===== 保存 =====
+  function updateDownloads(){
+    if (!img) return;
+    $("dlSingle").href = canvas.toDataURL("image/jpeg", 0.92);
+    $("dlSheet").href = makeSheet().toDataURL("image/jpeg", 0.92);
+  }
+  function makeSheet(){
+    // L判 89×127mm @300dpi、余白つきで並べる
+    const sw = Math.round(89 * MM), sh = Math.round(127 * MM);
+    const c = document.createElement("canvas"); c.width = sw; c.height = sh;
+    const x = c.getContext("2d");
+    x.fillStyle = "#ffffff"; x.fillRect(0, 0, sw, sh);
+    const pw = canvas.width, ph = canvas.height, gap = Math.round(4 * MM), m = Math.round(5 * MM);
+    const cols = Math.max(1, Math.floor((sw - m * 2 + gap) / (pw + gap)));
+    const rows = Math.max(1, Math.floor((sh - m * 2 + gap) / (ph + gap)));
+    for (let r = 0; r < rows; r++) for (let col = 0; col < cols; col++) {
+      const dx = m + col * (pw + gap), dy = m + r * (ph + gap);
+      x.drawImage(canvas, dx, dy);
+      x.strokeStyle = "#cccccc"; x.lineWidth = 2; x.strokeRect(dx, dy, pw, ph);
+    }
+    return c;
+  }
+</script>
+</body>
+</html>
