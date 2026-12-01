@@ -79,7 +79,7 @@
         <div class="guide"><div class="oval"></div><div class="shoulder"></div></div>
       </div>
       <p class="small">写真はドラッグで移動、ピンチ／スライダーで拡大縮小。顔が楕円に収まるように合わせてください。</p>
-      <label class="slider">拡大・縮小 <input type="range" id="zoom" min="50" max="300" value="100"></label>
+      <label class="slider">拡大・縮小 <input type="range" id="zoom" min="100" max="300" value="100"></label>
       <label class="slider">明るさ <input type="range" id="bright" min="60" max="140" value="100"></label>
 
       <h2 style="margin-top:18px">5. 保存する</h2>
@@ -234,8 +234,16 @@
     const s = currentSrc();
     return { w: s.naturalWidth || s.width, h: s.naturalHeight || s.height };
   }
+  // 写真が枠全体を常に覆うよう、位置を制限する（隙間を作らない）
+  function clampView(){
+    const { w, h } = srcSize();
+    const iw = w * view.scale, ih = h * view.scale;
+    view.ox = Math.min(0, Math.max(canvas.width - iw, view.ox));
+    view.oy = Math.min(0, Math.max(canvas.height - ih, view.oy));
+  }
   function draw(){
     if (!img) return;
+    clampView();
     ctx.save();
     ctx.fillStyle = (useCutout && cutCanvas) ? bg.value : "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
